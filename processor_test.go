@@ -1,128 +1,128 @@
-package tacticalturnprocessor
+package processor_test
 
 import (
+	"tactical-turn-processor/processor"
 	"testing"
 )
 
-// TestNewProcessor tests the NewProcessor function with valid and invalid configurations.
-func TestNewProcessor(t *testing.T) {
-	// Test with valid config
-	cfg := Config{MaxTurns: 10}
-	p, err := NewProcessor(cfg)
-	if err != nil {
-		t.Fatalf("NewProcessor returned an error for valid config: %v", err)
-	}
-	if p == nil {
-		t.Fatalf("NewProcessor returned nil for valid config")
-	}
-	if p.config.MaxTurns != 10 {
-		t.Errorf("Expected MaxTurns to be 10, got %d", p.config.MaxTurns)
-	}
-	if p.CurrentTurn() != 0 {
-		t.Errorf("Expected initial CurrentTurn to be 0, got %d", p.CurrentTurn())
+func TestNewTurnProcessor(t *testing.T) {
+	tp := processor.NewTurnProcessor()
+	if tp == nil {
+		t.Fatal("NewTurnProcessor returned nil")
 	}
 
-	// Test with invalid config (MaxTurns <= 0)
-	invalidCfg := Config{MaxTurns: 0}
-	_, err = NewProcessor(invalidCfg)
-	if err == nil {
-		t.Fatalf("NewProcessor did not return an error for invalid MaxTurns")
+	// Verify the processor can accept combatants immediately without panicking
+	c := &processor.Combatant{ID: "test1", Name: "Test Combatant", Initiative: 10}
+	err := tp.AddCombatant(c)
+	if err != nil {
+		t.Errorf("AddCombatant failed on first addition after NewTurnProcessor: %v", err)
 	}
-	if err != nil && err.Error() != "max turns must be positive: invalid turn number" {
-		t.Errorf("Expected error 'max turns must be positive', got '%v'", err)
+	
+	retrievedC, err := tp.GetCombatant("test1")
+	if err != nil {
+		t.Errorf("GetCombatant failed after adding combatant: %v", err)
+	}
+	if retrievedC == nil || retrievedC.ID != c.ID {
+		t.Errorf("Retrieved combatant does not match added combatant. Expected ID %s, Got %v", c.ID, retrievedC)
 	}
 }
 
-// TestAddUnit tests the AddUnit method.
-func TestAddUnit(t *testing.T) {
-	cfg := Config{MaxTurns: 10}
-	p, _ := NewProcessor(cfg)
+func TestAddCombatant(t *testing.T) {
+	tp := processor.NewTurnProcessor()
+	c1 := &processor.Combatant{ID: "c1", Name: "Warrior", Initiative: 10}
+	c2 := &processor.Combatant{ID: "c2", Name: "Mage", Initiative: 12}
 
-	unit1 := Unit{ID: "player-1", Initiative: 10, Health: 100}
-	err := p.AddUnit(unit1)
+	// Add first combatant
+	err := tp.AddCombatant(c1)
 	if err != nil {
-		t.Fatalf("AddUnit failed: %v", err)
+		t.Fatalf("AddCombatant failed for c1: %v", err)
 	}
 
-	retrievedUnit, err := p.GetUnit("player-1")
+	// Add second combatant
+	err = tp.AddCombatant(c2)
 	if err != nil {
-		t.Fatalf("GetUnit failed: %v", err)
-	}
-	if retrievedUnit.ID != unit1.ID {
-		t.Errorf("Expected unit ID %s, got %s", unit1.ID, retrievedUnit.ID)
+		t.Fatalf("AddCombatant failed for c2: %v", err)
 	}
 
-	// Test adding a duplicate unit
-	err = p.AddUnit(unit1)
+	// Try to add a duplicate combatant
+	err = tp.AddCombatant(c1)
 	if err == nil {
-		t.Errorf("Expected error when adding duplicate unit, got nil")
+		t.Error("AddCombatant did not return error for duplicate combatant")
 	}
-	if err != nil && err.Error() != "unit with ID 'player-1' already exists" {
-		t.Errorf("Expected error 'unit with ID already exists', got '%v'", err)
+	expectedErr := "combatant with ID 'c1' already exists"
+	if err != nil && err.Error() != expectedErr {
+		t.Errorf("Expected error '%s', got '%v'", expectedErr, err)
+	}
+
+	// Ensure number of combatants is correct (indirectly)
+	if _, err := tp.GetCombatant("c1"); err != nil {
+		t.Errorf("Combatant c1 unexpectedly not found after adding duplicate: %v", err)
+	}
+	if _, err := tp.GetCombatant("c2"); err != nil {
+		t.Errorf("Combatant c2 unexpectedly not found after adding duplicate: %v", err)
+	}
+
+	// Test adding to a nil-initialized processor (should be handled by defensive check)
+	var nilTp processor.TurnProcessor // zero-initialized, combatants map is nil
+	c3 := &processor.Combatant{ID: "c3", Name: "Rogue", Initiative: 15}
+	err = nilTp.AddCombatant(c3)
+	if err != nil {
+		t.Errorf("AddCombatant failed for nil-initialized processor: %v", err)
+	}
+	retrievedC3, err := nilTp.GetCombatant("c3")
+	if err != nil || retrievedC3 == nil || retrievedC3.ID != c3.ID {
+		t.Errorf("Combatant c3 not found in nil-initialized processor after addition: %v", err)
 	}
 }
 
-// TestAdvanceTurn tests the AdvanceTurn method.
-func TestAdvanceTurn(t *testing.T) {
-	cfg := Config{MaxTurns: 2}
-	p, _ := NewProcessor(cfg)
-
-	// Test advancing turn within limits
-	err := p.AdvanceTurn()
+func TestGetCombatant(t *testing.T) {
+	tp := processor.NewTurnProcessor()
+	c1 := &processor.Combatant{ID: "archer", Name: "Archer", Initiative: 8}
+	
+	// Add a combatant
+	err := tp.AddCombatant(c1)
 	if err != nil {
-		t.Fatalf("AdvanceTurn failed: %v", err)
-	}
-	if p.CurrentTurn() != 1 {
-		t.Errorf("Expected CurrentTurn to be 1, got %d", p.CurrentTurn())
+		t.Fatalf("Failed to add combatant for GetCombatant test: %v", err)
 	}
 
-	err = p.AdvanceTurn()
+	// Get existing combatant
+	foundC, err := tp.GetCombatant("archer")
 	if err != nil {
-		t.Fatalf("AdvanceTurn failed: %v", err)
+		t.Errorf("GetCombatant returned an unexpected error for existing combatant: %v", err)
 	}
-	if p.CurrentTurn() != 2 {
-		t.Errorf("Expected CurrentTurn to be 2, got %d", p.CurrentTurn())
+	if foundC == nil || foundC.ID != "archer" {
+		t.Errorf("GetCombatant returned incorrect combatant. Expected ID 'archer', got %v", foundC)
 	}
 
-	// Test advancing turn beyond MaxTurns
-	err = p.AdvanceTurn()
+	// Try to get non-existent combatant
+	_, err = tp.GetCombatant("nonexistent")
 	if err == nil {
-		t.Errorf("Expected error when advancing beyond MaxTurns, got nil")
+		t.Error("GetCombatant did not return an error for a non-existent combatant")
 	}
-	if err != nil && err.Error() != "maximum turns (2) reached, combat concluded" {
-		t.Errorf("Expected error 'maximum turns reached', got '%v'", err)
-	}
-}
-
-// TestBasicAttackAction tests the BasicAttackAction's Execute method.
-func TestBasicAttackAction(t *testing.T) {
-	cfg := Config{MaxTurns: 10}
-	p, _ := NewProcessor(cfg)
-
-	attacker := Unit{ID: "attacker", Health: 100}
-	target := Unit{ID: "target", Health: 50}
-
-	p.AddUnit(attacker)
-	p.AddUnit(target)
-
-	attack := BasicAttackAction{AttackerID: "attacker", TargetID: "target", Damage: 20}
-	err := attack.Execute(p)
-	if err != nil {
-		t.Fatalf("BasicAttackAction Execute failed: %v", err)
+	expectedErr := "combatant with ID 'nonexistent' not found"
+	if err != nil && err.Error() != expectedErr {
+		t.Errorf("Expected error '%s', got '%v'", expectedErr, err)
 	}
 
-	updatedTarget, _ := p.GetUnit("target")
-	if updatedTarget.Health != 30 {
-		t.Errorf("Expected target health to be 30, got %d", updatedTarget.Health)
-	}
-
-	// Test attack on non-existent target
-	invalidAttack := BasicAttackAction{AttackerID: "attacker", TargetID: "non-existent", Damage: 10}
-	err = invalidAttack.Execute(p)
+	// Test GetCombatant on an empty processor created via NewTurnProcessor
+	emptyTp := processor.NewTurnProcessor()
+	_, err = emptyTp.GetCombatant("anyid")
 	if err == nil {
-		t.Errorf("Expected error when attacking non-existent target, got nil")
+		t.Error("GetCombatant on empty NewTurnProcessor did not return an error")
 	}
-	if err != nil && err.Error() != "attack target 'non-existent' not found: unit not found" {
-		t.Errorf("Expected specific error for non-existent target, got '%v'", err)
+	expectedEmptyErr := "combatant with ID 'anyid' not found"
+	if err != nil && err.Error() != expectedEmptyErr {
+		t.Errorf("Expected error '%s' for empty processor, got '%v'", expectedEmptyErr, err)
+	}
+
+	// Test GetCombatant on a nil-initialized processor
+	var nilMapTp processor.TurnProcessor // zero-initialized, combatants map is nil
+	_, err = nilMapTp.GetCombatant("anyid")
+	if err == nil {
+		t.Error("GetCombatant on nil-initialized processor did not return an error")
+	}
+	expectedNilMapErr := "combatant with ID 'anyid' not found (processor internal map not initialized)"
+	if err != nil && err.Error() != expectedNilMapErr {
+		t.Errorf("Expected error '%s' for nil-initialized processor, got '%v'", expectedNilMapErr, err)
 	}
 }
