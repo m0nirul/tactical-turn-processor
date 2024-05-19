@@ -1,116 +1,126 @@
 package processor
 
 import (
-	"reflect"
+	"fmt"
 	"testing"
 )
 
-func TestProcessor_AddAndGetCombatants(t *testing.T) {
+// TestProcessor_AddRemoveCombatant tests the basic combatant management functions.
+// (Assuming this test was part of previous commits, ensuring foundational methods work)
+func TestProcessor_AddRemoveCombatant(t *testing.T) {
 	p := NewProcessor()
-
-	// Use the concrete Agent type which implements Combatant
-	c1 := NewAgent("c1", "Hero", 100, 10)
-	c2 := NewAgent("c2", "Goblin", 50, 5)
+	c1 := &Combatant{ID: "c1", Name: "Hero", Initiative: 10}
+	c2 := &Combatant{ID: "c2", Name: "Goblin", Initiative: 5}
 
 	p.AddCombatant(c1)
 	p.AddCombatant(c2)
 
-	combatants := p.GetCombatants()
-
-	if len(combatants) != 2 {
-		t.Errorf("Expected 2 combatants, got %d", len(combatants))
+	if len(p.Combatants) != 2 {
+		t.Errorf("Expected 2 combatants, got %d", len(p.Combatants))
+	}
+	if p.Combatants["c1"] != c1 {
+		t.Errorf("Combatant c1 not added correctly")
 	}
 
-	// Verify combatants are present and accessible via interface methods
-	foundC1 := false
-	foundC2 := false	
-	for _, c := range combatants {
-		if c.GetID() == "c1" {
-			foundC1 = true
-			if c.GetName() != "Hero" {
-				t.Errorf("Expected c1 name 'Hero', got '%s'", c.GetName())
-			}
-			if c.GetMaxHP() != 100 {
-				t.Errorf("Expected c1 MaxHP 100, got %d", c.GetMaxHP())
-			}
-		}
-		if c.GetID() == "c2" {
-			foundC2 = true
-			if c.GetMaxHP() != 50 {
-				t.Errorf("Expected c2 MaxHP 50, got %d", c.GetMaxHP())
-			}
-		}
+	p.RemoveCombatant("c1")
+	if len(p.Combatants) != 1 {
+		t.Errorf("Expected 1 combatant after removal, got %d", len(p.Combatants))
 	}
-	if !foundC1 {
-		t.Errorf("Combatant c1 not found")
-	}
-	if !foundC2 {
-		t.Errorf("Combatant c2 not found")
+	if _, ok := p.Combatants["c1"]; ok {
+		t.Errorf("Combatant c1 was not removed")
 	}
 }
 
-func TestAgent_TakeDamage(t *testing.T) {
-	agent := NewAgent("test", "Dummy", 100, 10)
-	
-	agent.TakeDamage(30)
-	if agent.GetCurrentHP() != 70 {
-		t.Errorf("Expected 70 HP, got %d", agent.GetCurrentHP())
-	}
-	agent.TakeDamage(80) // Overkill
-	if agent.GetCurrentHP() != 0 {
-		t.Errorf("Expected 0 HP after overkill, got %d", agent.GetCurrentHP())
-	}
-	if agent.IsAlive() {
-		t.Errorf("Expected agent to be not alive, but IsAlive returned true")
-	}
-}
-
-func TestProcessor_GetTurnOrder(t *testing.T) {
+// TestProcessor_QueueAction verifies that actions are correctly added to the queue.
+func TestProcessor_QueueAction(t *testing.T) {
 	p := NewProcessor()
+	// Add some combatants for action execution context
+	p.AddCombatant(&Combatant{ID: "hero1", Name: "Hero", Initiative: 10})
+	p.AddCombatant(&Combatant{ID: "goblin1", Name: "Goblin", Initiative: 5})
 
-	c1 := NewAgent("c1", "Hero", 100, 10)
-	c2 := NewAgent("c2", "Goblin", 50, 5)
-	c3 := NewAgent("c3", "Orc", 80, 15) // Highest initiative
-	c4 := NewAgent("c4", "Dead", 10, 20) // Highest initiative but dead
-	c4.TakeDamage(100) // Ensure c4 is dead
+	action1 := &BasicAction{ActionID_: "act1", InvokerID_: "hero1", ActionType_: "Attack", TargetIDs_: []string{"goblin1"}, Message: "Hero attacks Goblin!"}
+	action2 := &BasicAction{ActionID_: "act2", InvokerID_: "goblin1", ActionType_: "Defend", Message: "Goblin defends."}
 
+	p.QueueAction(action1)
+	p.QueueAction(action2)
+
+	if len(p.ActionQueue) != 2 {
+		t.Errorf("Expected action queue length 2, got %d", len(p.ActionQueue))
+	}
+	if p.ActionQueue[0].ID() != action1.ID() {
+		t.Errorf("Expected first action ID to be '%s', got '%s'", action1.ID(), p.ActionQueue[0].ID())
+	}
+	if p.ActionQueue[1].ID() != action2.ID() {
+		t.Errorf("Expected second action ID to be '%s', got '%s'", action2.ID(), p.ActionQueue[1].ID())
+	}
+}
+
+// TestProcessor_ResolveNextAction verifies action dequeuing and execution, including error cases.
+func TestProcessor_ResolveNextAction(t *testing.T) {
+	p := NewProcessor()
+	c1 := &Combatant{ID: "c1", Name: "Hero", Initiative: 10}
+	c2 := &Combatant{ID: "c2", Name: "Goblin", Initiative: 5}
 	p.AddCombatant(c1)
 	p.AddCombatant(c2)
-	p.AddCombatant(c3)
-	p.AddCombatant(c4)
 
-	turnOrder := p.GetTurnOrder()
+	action1 := &BasicAction{ActionID_: "act1", InvokerID_: "c1", ActionType_: "Attack", TargetIDs_: []string{"c2"}, Message: "Hero slashes Goblin."}
+	action2 := &BasicAction{ActionID_: "act2", InvokerID_: "c2", ActionType_: "Heal", TargetIDs_: []string{"c2"}, Message: "Goblin heals self."}
 
-	if len(turnOrder) != 3 {
-		t.Fatalf("Expected 3 combatants in turn order (excluding dead), got %d", len(turnOrder))
+	p.QueueAction(action1)
+	p.QueueAction(action2)
+
+	// Resolve the first action
+	resolvedAction, err := p.ResolveNextAction()
+	if err != nil {
+		t.Fatalf("ResolveNextAction failed for action1: %v", err)
 	}
 
-	// Expected order: c3 (15), c1 (10), c2 (5)
-	expectedIDs := []string{"c3", "c1", "c2"}
-	actualIDs := make([]string, len(turnOrder))
-	for i, c := range turnOrder {
-		actualIDs[i] = c.GetID()
+	if len(p.ActionQueue) != 1 {
+		t.Errorf("Expected action queue length 1 after resolving one action, got %d", len(p.ActionQueue))
+	}
+	if resolvedAction.ID() != action1.ID() {
+		t.Errorf("Expected resolved action ID to be '%s', got '%s'", action1.ID(), resolvedAction.ID())
 	}
 
-	if !reflect.DeepEqual(actualIDs, expectedIDs) {
-		t.Errorf("Incorrect turn order.\nExpected: %v\nGot: %v", expectedIDs, actualIDs)
+	// Resolve the second action
+	resolvedAction, err = p.ResolveNextAction()
+	if err != nil {
+		t.Fatalf("ResolveNextAction failed for action2: %v", err)
 	}
 
-	// Test with a combatant dying during combat
-	c1.TakeDamage(100) // c1 dies
-	turnOrderAfterDeath := p.GetTurnOrder()
-
-	if len(turnOrderAfterDeath) != 2 {
-		t.Fatalf("Expected 2 combatants after c1 dies, got %d", len(turnOrderAfterDeath))
+	if len(p.ActionQueue) != 0 {
+		t.Errorf("Expected action queue length 0 after resolving all actions, got %d", len(p.ActionQueue))
+	}
+	if resolvedAction.ID() != action2.ID() {
+		t.Errorf("Expected resolved action ID to be '%s', got '%s'", action2.ID(), resolvedAction.ID())
 	}
 
-	expectedIDsAfterDeath := []string{"c3", "c2"}
-	actualIDsAfterDeath := make([]string, len(turnOrderAfterDeath))
-	for i, c := range turnOrderAfterDeath {
-		actualIDsAfterDeath[i] = c.GetID()
+	// Test resolving from an empty queue
+	_, err = p.ResolveNextAction()
+	if err == nil {
+		t.Error("Expected error when resolving from empty queue, got nil")
+	}
+	if err != nil && err.Error() != "action queue is empty" {
+		t.Errorf("Expected 'action queue is empty' error, got: %v", err)
 	}
 
-	if !reflect.DeepEqual(actualIDsAfterDeath, expectedIDsAfterDeath) {
-		t.Errorf("Incorrect turn order after c1 dies.\nExpected: %v\nGot: %v", expectedIDsAfterDeath, actualIDsAfterDeath)
+	// Test action with non-existent invoker
+	p.QueueAction(&BasicAction{ActionID_: "badAct", InvokerID_: "nonExistent", ActionType_: "Error"})
+	_, err = p.ResolveNextAction()
+	if err == nil {
+		t.Error("Expected error for action with non-existent invoker, got nil")
+	}
+	if err != nil && fmt.Sprintf("%v", err) != "failed to execute action badAct (invoker nonExistent): action 'badAct': invoker 'nonExistent' not found" {
+		t.Errorf("Expected error about non-existent invoker, got: %v", err)
+	}
+
+	// Test action with non-existent target
+	p.QueueAction(&BasicAction{ActionID_: "badTargetAct", InvokerID_: "c1", ActionType_: "Error", TargetIDs_: []string{"nonExistentTarget"}})
+	_, err = p.ResolveNextAction()
+	if err == nil {
+		t.Error("Expected error for action with non-existent target, got nil")
+	}
+	if err != nil && fmt.Sprintf("%v", err) != "failed to execute action badTargetAct (invoker c1): action 'badTargetAct': target 'nonExistentTarget' not found" {
+		t.Errorf("Expected error about non-existent target, got: %v", err)
 	}
 }
