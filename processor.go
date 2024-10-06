@@ -2,130 +2,160 @@ package processor
 
 import (
 	"fmt"
+	"log"
 )
 
-// Combatant represents an entity participating in combat.
-// It includes basic attributes necessary for turn management and action execution.
-type Combatant struct {
-	ID         string
-	Name       string
-	Initiative int // Used for determining turn order
-	// Add more attributes as features are developed, e.g., Health, Mana, Stats, StatusEffects
+// Actor defines the interface for any entity that can participate in combat.
+// This allows for flexible implementation of combatants, summoned creatures, environmental hazards, etc.
+type Actor interface {
+	ID() string
+	IsAlive() bool
+	CurrentHP() int
+	MaxHP() int
+	TakeDamage(amount int)
+	Heal(amount int)
+	// Add any other core combatant behaviors here
 }
 
-// Action defines the interface for any action that can be performed in combat.
-// All concrete actions (e.g., AttackAction, HealAction) must implement this interface.
+// ActionType is an identifier for different kinds of actions.
+type ActionType string
+
+const (
+	ActionTypeAttack ActionType = "attack"
+	ActionTypeHeal   ActionType = "heal"
+	ActionTypeMove   ActionType = "move"
+	// Add more action types as needed
+)
+
+// Action defines the interface for any action that can be performed by an Actor.
+// This allows for custom action logic without modifying the core processor.
 type Action interface {
-	ID() string          // Unique identifier for this specific action instance
-	InvokerID() string   // The ID of the combatant performing this action
-	Type() string        // A string identifier for the action type (e.g., "Attack", "Heal", "Defend")
-	TargetIDs() []string // The IDs of combatants targeted by this action
-	Execute(p *Processor) error // Executes the action, modifying the processor state.
+	Type() ActionType
+	Name() string
+	Perform(processor *Processor, performer Actor, targets []Actor) error
+	// Add any other common action properties/behaviors
 }
 
-// BasicAction is a concrete, simple implementation of the Action interface.
-// It serves as a template or a placeholder for more complex action types.
-type BasicAction struct {
-	ActionID_   string
-	InvokerID_  string
-	ActionType_ string
-	TargetIDs_  []string
-	// Add any action-specific data here, e.g., DamageAmount, HealAmount, SkillID
-	Message string // A simple message for demonstration
+// BasicCombatant is a concrete implementation of the Actor interface.
+type BasicCombatant struct {
+	CharacterID string
+	Health      int
+	MaxHealth   int	
 }
 
-// ID returns the unique ID of the basic action.
-func (a *BasicAction) ID() string { return a.ActionID_ }
+// NewBasicCombatant creates a new BasicCombatant instance.
+func NewBasicCombatant(id string, hp int) *BasicCombatant {
+	return &BasicCombatant{
+		CharacterID: id,
+		Health:      hp,
+		MaxHealth:   hp,
+	}
+}
 
-// InvokerID returns the ID of the combatant who initiated this action.
-func (a *BasicAction) InvokerID() string { return a.InvokerID_ }
+func (c *BasicCombatant) ID() string       { return c.CharacterID }
+func (c *BasicCombatant) IsAlive() bool  { return c.Health > 0 }
+func (c *BasicCombatant) CurrentHP() int { return c.Health }
+func (c *BasicCombatant) MaxHP() int     { return c.MaxHealth }
 
-// Type returns the category of this action (e.g., "Move", "Attack").
-func (a *BasicAction) Type() string { return a.ActionType_ }
+func (c *BasicCombatant) TakeDamage(amount int) {
+	log.Printf("Combatant %s taking %d damage.", c.CharacterID, amount)
+	c.Health -= amount
+	if c.Health < 0 {
+		c.Health = 0
+	}
+	log.Printf("Combatant %s HP: %d/%d.", c.CharacterID, c.Health, c.MaxHealth)
+}
 
-// TargetIDs returns the IDs of the combatants this action is directed at.
-func (a *BasicAction) TargetIDs() []string { return a.TargetIDs_ }
+func (c *BasicCombatant) Heal(amount int) {
+	log.Printf("Combatant %s healing %d.", c.CharacterID, amount)
+	c.Health += amount
+	if c.Health > c.MaxHealth {
+		c.Health = c.MaxHealth
+	}
+	log.Printf("Combatant %s HP: %d/%d.", c.CharacterID, c.Health, c.MaxHealth)
+}
 
-// Execute performs the basic action. For now, it just prints a message.
-// In a real game, this would contain the core game logic for the action.
-func (a *BasicAction) Execute(p *Processor) error {
-	invoker, ok := p.Combatants[a.InvokerID_]
-	if !ok {
-		return fmt.Errorf("action '%s': invoker '%s' not found", a.ActionID_, a.InvokerID_)
+// BasicAttackAction is a concrete implementation of the Action interface for a simple attack.
+type BasicAttackAction struct {
+	DamageAmount int
+}
+
+func (a *BasicAttackAction) Type() ActionType { return ActionTypeAttack }
+func (a *BasicAttackAction) Name() string     { return "Basic Attack" }
+
+func (a *BasicAttackAction) Perform(processor *Processor, performer Actor, targets []Actor) error {
+	if !performer.IsAlive() {
+		return fmt.Errorf("performer %s is not alive and cannot perform action", performer.ID())
 	}
 
-	targetNames := []string{}
-	for _, targetID := range a.TargetIDs_ {
-		target, ok := p.Combatants[targetID]
-		if !ok {
-			return fmt.Errorf("action '%s': target '%s' not found", a.ActionID_, targetID)
-		}
-		targetNames = append(targetNames, target.Name)
+	if len(targets) == 0 {
+		return fmt.Errorf("no targets specified for Basic Attack")
 	}
 
-	if len(targetNames) > 0 {
-		fmt.Printf("[%s] %s %s targets %v. Message: %s\n", invoker.Name, a.InvokerID_, a.ActionType_, targetNames, a.Message)
-	} else {
-		fmt.Printf("[%s] %s %s. Message: %s\n", invoker.Name, a.InvokerID_, a.ActionType_, a.Message)
-	}
+	log.Printf("%s performs a Basic Attack (%d damage) on %v.", performer.ID(), a.DamageAmount, targets[0].ID())
+	// For simplicity, this basic attack only targets the first target
+	targets[0].TakeDamage(a.DamageAmount)
 
-	// Future: Apply damage, apply status effects, etc.
 	return nil
 }
 
-// Processor manages the overall turn-based combat state.
+// Processor manages the turn-based combat state.
 type Processor struct {
-	Combatants         map[string]*Combatant // Map of all combatants by their ID
-	TurnOrder          []string              // Ordered IDs of combatants for the current turn
-	CurrentCombatantID string                // The ID of the combatant whose turn it currently is
-	ActionQueue        []Action              // Queue of pending actions to be resolved
-	TurnNumber         int                   // Current turn number
-	// Add other global state relevant to combat
+	Actors []Actor
+	// currentTurn int
+	// actionQueue []ActionInstance
+	// eventBus *EventBus
 }
 
-// NewProcessor initializes and returns a new Processor.
+// NewProcessor creates a new combat Processor.
 func NewProcessor() *Processor {
 	return &Processor{
-		Combatants:  make(map[string]*Combatant),
-		TurnOrder:   []string{},
-		ActionQueue: make([]Action, 0),
-		TurnNumber:  0, // Starting turn
+		Actors: make([]Actor, 0),
 	}
 }
 
-// AddCombatant adds a combatant to the combat system.
-func (p *Processor) AddCombatant(c *Combatant) {
-	p.Combatants[c.ID] = c
-	// Initial placement in turn order will be handled by a separate initiative sorting logic
+// AddActor adds an Actor to the combat.
+func (p *Processor) AddActor(actor Actor) {
+	p.Actors = append(p.Actors, actor)
+	log.Printf("Added actor: %s (HP: %d/%d)", actor.ID(), actor.CurrentHP(), actor.MaxHP())
 }
 
-// RemoveCombatant removes a combatant from the combat system.
-func (p *Processor) RemoveCombatant(combatantID string) {
-	delete(p.Combatants, combatantID)
-	// Also remove from TurnOrder if present (not implemented here yet)
-}
-
-// QueueAction adds an action to the end of the action queue.
-// Actions in the queue are processed in FIFO order.
-func (p *Processor) QueueAction(action Action) {
-	p.ActionQueue = append(p.ActionQueue, action)
-}
-
-// ResolveNextAction processes the next action in the queue.
-// It dequeues the action and calls its Execute method.
-// Returns the resolved action and any error encountered during execution.
-func (p *Processor) ResolveNextAction() (Action, error) {
-	if len(p.ActionQueue) == 0 {
-		return nil, fmt.Errorf("action queue is empty")
+// FindActorByID finds an actor in the processor by their ID.
+func (p *Processor) FindActorByID(id string) Actor {
+	for _, actor := range p.Actors {
+		if actor.ID() == id {
+			return actor
+		}
 	}
+	return nil
+}
 
-	action := p.ActionQueue[0]
-	p.ActionQueue = p.ActionQueue[1:] // Dequeue the action
+// ProcessAction executes a given action.
+func (p *Processor) ProcessAction(action Action, performer Actor, targets []Actor) error {
+	log.Printf("Processing action: %s by %s on %v", action.Name(), performer.ID(), func() []string { ids := make([]string, len(targets)); for i, t := range targets { ids[i] = t.ID() }; return ids }()) 
+	return action.Perform(p, performer, targets)
+}
 
-	err := action.Execute(p) // Execute the action with the current processor state
-	if err != nil {
-		return nil, fmt.Errorf("failed to execute action %s (invoker %s): %w", action.ID(), action.InvokerID(), err)
+// GetAliveActors returns a slice of all actors that are currently alive.
+func (p *Processor) GetAliveActors() []Actor {
+	aliveActors := make([]Actor, 0)
+	for _, actor := range p.Actors {
+		if actor.IsAlive() {
+			aliveActors = append(aliveActors, actor)
+		}
 	}
+	return aliveActors
+}
 
-	return action, nil
+// GetActorStatus provides a summary string for an actor's current status.
+func (p *Processor) GetActorStatus(actor Actor) string {
+	if actor == nil {
+		return "Actor is nil"
+	}
+	status := ""
+	if !actor.IsAlive() {
+		status += "[DEAD] "
+	}
+	status += fmt.Sprintf("%s (HP: %d/%d)", actor.ID(), actor.CurrentHP(), actor.MaxHP())
+	return status
 }

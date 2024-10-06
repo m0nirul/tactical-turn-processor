@@ -1,126 +1,193 @@
-package processor
+package processor_test
 
 import (
-	"fmt"
+	"log"
+	"os"
 	"testing"
+
+	"tactical-turn-processor/processor"
 )
 
-// TestProcessor_AddRemoveCombatant tests the basic combatant management functions.
-// (Assuming this test was part of previous commits, ensuring foundational methods work)
-func TestProcessor_AddRemoveCombatant(t *testing.T) {
-	p := NewProcessor()
-	c1 := &Combatant{ID: "c1", Name: "Hero", Initiative: 10}
-	c2 := &Combatant{ID: "c2", Name: "Goblin", Initiative: 5}
+// Helper to suppress logs during tests for cleaner output
+func TestMain(m *testing.M) {
+	log.SetOutput(os.Stdout) // Change to os.Stderr or ioutil.Discard for silence
+	exitCode := m.Run()
+	os.Exit(exitCode)
+}
 
-	p.AddCombatant(c1)
-	p.AddCombatant(c2)
+func TestNewProcessor(t *testing.T) {
+	p := processor.NewProcessor()
 
-	if len(p.Combatants) != 2 {
-		t.Errorf("Expected 2 combatants, got %d", len(p.Combatants))
+	if p == nil {
+		t.Errorf("NewProcessor returned nil")
 	}
-	if p.Combatants["c1"] != c1 {
-		t.Errorf("Combatant c1 not added correctly")
-	}
-
-	p.RemoveCombatant("c1")
-	if len(p.Combatants) != 1 {
-		t.Errorf("Expected 1 combatant after removal, got %d", len(p.Combatants))
-	}
-	if _, ok := p.Combatants["c1"]; ok {
-		t.Errorf("Combatant c1 was not removed")
+	if len(p.Actors) != 0 {
+		t.Errorf("Expected 0 actors, got %d", len(p.Actors))
 	}
 }
 
-// TestProcessor_QueueAction verifies that actions are correctly added to the queue.
-func TestProcessor_QueueAction(t *testing.T) {
-	p := NewProcessor()
-	// Add some combatants for action execution context
-	p.AddCombatant(&Combatant{ID: "hero1", Name: "Hero", Initiative: 10})
-	p.AddCombatant(&Combatant{ID: "goblin1", Name: "Goblin", Initiative: 5})
+func TestAddActor(t *testing.T) {
+	p := processor.NewProcessor()
+	actor1 := processor.NewBasicCombatant("Hero", 100)
+	actor2 := processor.NewBasicCombatant("Goblin", 50)
 
-	action1 := &BasicAction{ActionID_: "act1", InvokerID_: "hero1", ActionType_: "Attack", TargetIDs_: []string{"goblin1"}, Message: "Hero attacks Goblin!"}
-	action2 := &BasicAction{ActionID_: "act2", InvokerID_: "goblin1", ActionType_: "Defend", Message: "Goblin defends."}
+	p.AddActor(actor1)
+	p.AddActor(actor2)
 
-	p.QueueAction(action1)
-	p.QueueAction(action2)
-
-	if len(p.ActionQueue) != 2 {
-		t.Errorf("Expected action queue length 2, got %d", len(p.ActionQueue))
+	if len(p.Actors) != 2 {
+		t.Errorf("Expected 2 actors, got %d", len(p.Actors))
 	}
-	if p.ActionQueue[0].ID() != action1.ID() {
-		t.Errorf("Expected first action ID to be '%s', got '%s'", action1.ID(), p.ActionQueue[0].ID())
+	if p.Actors[0].ID() != "Hero" {
+		t.Errorf("Expected first actor ID 'Hero', got '%s'", p.Actors[0].ID())
 	}
-	if p.ActionQueue[1].ID() != action2.ID() {
-		t.Errorf("Expected second action ID to be '%s', got '%s'", action2.ID(), p.ActionQueue[1].ID())
+	
+	foundActor := p.FindActorByID("Goblin")
+	if foundActor == nil || foundActor.ID() != "Goblin" {
+		t.Errorf("FindActorByID failed to find Goblin")
+	}
+
+	if p.FindActorByID("NonExistent") != nil {
+		t.Errorf("FindActorByID found a non-existent actor")
 	}
 }
 
-// TestProcessor_ResolveNextAction verifies action dequeuing and execution, including error cases.
-func TestProcessor_ResolveNextAction(t *testing.T) {
-	p := NewProcessor()
-	c1 := &Combatant{ID: "c1", Name: "Hero", Initiative: 10}
-	c2 := &Combatant{ID: "c2", Name: "Goblin", Initiative: 5}
-	p.AddCombatant(c1)
-	p.AddCombatant(c2)
+func TestActorDamageAndHeal(t *testing.T) {
+	combatant := processor.NewBasicCombatant("TestDummy", 100)
 
-	action1 := &BasicAction{ActionID_: "act1", InvokerID_: "c1", ActionType_: "Attack", TargetIDs_: []string{"c2"}, Message: "Hero slashes Goblin."}
-	action2 := &BasicAction{ActionID_: "act2", InvokerID_: "c2", ActionType_: "Heal", TargetIDs_: []string{"c2"}, Message: "Goblin heals self."}
+	if combatant.CurrentHP() != 100 {
+		t.Errorf("Expected initial HP 100, got %d", combatant.CurrentHP())
+	}
 
-	p.QueueAction(action1)
-	p.QueueAction(action2)
+	combatant.TakeDamage(30)
+	if combatant.CurrentHP() != 70 {
+		t.Errorf("Expected HP 70 after damage, got %d", combatant.CurrentHP())
+	}
 
-	// Resolve the first action
-	resolvedAction, err := p.ResolveNextAction()
+	combatant.Heal(20)
+	if combatant.CurrentHP() != 90 {
+		t.Errorf("Expected HP 90 after heal, got %d", combatant.CurrentHP())
+	}
+
+	combatant.TakeDamage(100) // Overkill
+	if combatant.CurrentHP() != 0 || combatant.IsAlive() {
+		t.Errorf("Expected HP 0 and not alive after overkill, got %d", combatant.CurrentHP())
+	}
+
+	combatant.Heal(50)
+	if combatant.CurrentHP() != 50 || !combatant.IsAlive() {
+		t.Errorf("Expected HP 50 and alive after healing from dead, got %d", combatant.CurrentHP())
+	}
+
+	combatant.Heal(200) // Overheal
+	if combatant.CurrentHP() != combatant.MaxHP() {
+		t.Errorf("Expected HP to cap at MaxHP after overheal, got %d", combatant.CurrentHP())
+	}
+}
+
+func TestProcessAction(t *testing.T) {
+	p := processor.NewProcessor()
+
+	hero := processor.NewBasicCombatant("Hero", 100)
+	goblin := processor.NewBasicCombatant("Goblin", 50)
+
+	p.AddActor(hero)
+	p.AddActor(goblin)
+
+	attack := &processor.BasicAttackAction{DamageAmount: 20}
+
+	err := p.ProcessAction(attack, hero, []processor.Actor{goblin})
 	if err != nil {
-		t.Fatalf("ResolveNextAction failed for action1: %v", err)
+		t.Errorf("Error processing action: %v", err)
 	}
 
-	if len(p.ActionQueue) != 1 {
-		t.Errorf("Expected action queue length 1 after resolving one action, got %d", len(p.ActionQueue))
-	}
-	if resolvedAction.ID() != action1.ID() {
-		t.Errorf("Expected resolved action ID to be '%s', got '%s'", action1.ID(), resolvedAction.ID())
+	if goblin.CurrentHP() != 30 {
+		t.Errorf("Expected Goblin HP 30 after attack, got %d", goblin.CurrentHP())
 	}
 
-	// Resolve the second action
-	resolvedAction, err = p.ResolveNextAction()
+	// Test attacking a dead combatant
+	goblin.TakeDamage(30) // Goblin is now dead
+	if goblin.IsAlive() {
+		t.Errorf("Expected Goblin to be dead")
+	}
+
+	err = p.ProcessAction(attack, hero, []processor.Actor{goblin})
 	if err != nil {
-		t.Fatalf("ResolveNextAction failed for action2: %v", err)
+		t.Logf("Expected error when attacking dead target: %v", err) // This test case is currently designed to let the action implement specific target validation, or allow processor to validate it. BasicAttackAction doesn't stop, just deals damage.
+		// A real game might have rules about not targeting dead entities. For now, the damage will just reduce HP to 0 again.
 	}
 
-	if len(p.ActionQueue) != 0 {
-		t.Errorf("Expected action queue length 0 after resolving all actions, got %d", len(p.ActionQueue))
-	}
-	if resolvedAction.ID() != action2.ID() {
-		t.Errorf("Expected resolved action ID to be '%s', got '%s'", action2.ID(), resolvedAction.ID())
+	if goblin.CurrentHP() != 0 {
+		t.Errorf("Expected Goblin HP to remain 0 after attacking dead target, got %d", goblin.CurrentHP())
 	}
 
-	// Test resolving from an empty queue
-	_, err = p.ResolveNextAction()
+	// Test performer being dead
+	hero.TakeDamage(100) // Hero is now dead
+	err = p.ProcessAction(attack, hero, []processor.Actor{goblin}) // Hero tries to attack after dying
 	if err == nil {
-		t.Error("Expected error when resolving from empty queue, got nil")
+		t.Errorf("Expected an error when dead performer tries to act, got nil")
 	}
-	if err != nil && err.Error() != "action queue is empty" {
-		t.Errorf("Expected 'action queue is empty' error, got: %v", err)
+	if err != nil && err.Error() != "performer Hero is not alive and cannot perform action" {
+		t.Errorf("Expected specific error for dead performer, got: %v", err)
+	}
+}
+
+func TestGetAliveActors(t *testing.T) {
+	p := processor.NewProcessor()
+
+	hero := processor.NewBasicCombatant("Hero", 100)
+	goblin1 := processor.NewBasicCombatant("Goblin1", 50)
+	goblin2 := processor.NewBasicCombatant("Goblin2", 1)
+
+	p.AddActor(hero)
+	p.AddActor(goblin1)
+	p.AddActor(goblin2)
+
+	alive := p.GetAliveActors()
+	if len(alive) != 3 {
+		t.Errorf("Expected 3 alive actors, got %d", len(alive))
 	}
 
-	// Test action with non-existent invoker
-	p.QueueAction(&BasicAction{ActionID_: "badAct", InvokerID_: "nonExistent", ActionType_: "Error"})
-	_, err = p.ResolveNextAction()
-	if err == nil {
-		t.Error("Expected error for action with non-existent invoker, got nil")
+	goblin2.TakeDamage(1) // Goblin2 dies
+	alive = p.GetAliveActors()
+	if len(alive) != 2 {
+		t.Errorf("Expected 2 alive actors, got %d", len(alive))
 	}
-	if err != nil && fmt.Sprintf("%v", err) != "failed to execute action badAct (invoker nonExistent): action 'badAct': invoker 'nonExistent' not found" {
-		t.Errorf("Expected error about non-existent invoker, got: %v", err)
+	for _, a := range alive {
+		if a.ID() == "Goblin2" {
+			t.Errorf("Goblin2 should not be in the alive actors list")
+		}
 	}
 
-	// Test action with non-existent target
-	p.QueueAction(&BasicAction{ActionID_: "badTargetAct", InvokerID_: "c1", ActionType_: "Error", TargetIDs_: []string{"nonExistentTarget"}})
-	_, err = p.ResolveNextAction()
-	if err == nil {
-		t.Error("Expected error for action with non-existent target, got nil")
+	// All die
+	hero.TakeDamage(100)
+	goblin1.TakeDamage(50)
+	alive = p.GetAliveActors()
+	if len(alive) != 0 {
+		t.Errorf("Expected 0 alive actors, got %d", len(alive))
 	}
-	if err != nil && fmt.Sprintf("%v", err) != "failed to execute action badTargetAct (invoker c1): action 'badTargetAct': target 'nonExistentTarget' not found" {
-		t.Errorf("Expected error about non-existent target, got: %v", err)
+}
+
+func TestGetActorStatus(t *testing.T) {
+	p := processor.NewProcessor()
+	hero := processor.NewBasicCombatant("Hero", 100)
+	goblin := processor.NewBasicCombatant("Goblin", 50)
+
+	p.AddActor(hero)
+	p.AddActor(goblin)
+
+	statusHero := p.GetActorStatus(hero)
+	if statusHero != "Hero (HP: 100/100)" {
+		t.Errorf("Expected status 'Hero (HP: 100/100)', got '%s'", statusHero)
+	}
+
+	goblin.TakeDamage(50)
+	statusGoblin := p.GetActorStatus(goblin)
+	if statusGoblin != "[DEAD] Goblin (HP: 0/50)" {
+		t.Errorf("Expected status '[DEAD] Goblin (HP: 0/50)', got '%s'", statusGoblin)
+	}
+
+	statusNil := p.GetActorStatus(nil)
+	if statusNil != "Actor is nil" {
+		t.Errorf("Expected status 'Actor is nil', got '%s'", statusNil)
 	}
 }
